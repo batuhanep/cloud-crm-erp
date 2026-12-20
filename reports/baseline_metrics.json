@@ -1,0 +1,46 @@
+{
+  "metadata": {
+    "dataset": "bitext/Bitext-customer-support-llm-chatbot-training-dataset",
+    "total_rows": 26872,
+    "train_rows": 21497,
+    "test_rows": 5375,
+    "n_categories": 11,
+    "n_intents": 27,
+    "random_state": 42,
+    "train_seconds": 2.07,
+    "avg_single_latency_ms": 0.491,
+    "model_size_mb": 2.88
+  },
+  "dummy_majority": {
+    "category": {
+      "accuracy": 0.2227,
+      "macro_f1": 0.0331,
+      "weighted_f1": 0.0811,
+      "macro_precision": 0.0202,
+      "macro_recall": 0.0909
+    },
+    "intent": {
+      "accuracy": 0.0372,
+      "macro_f1": 0.0027,
+      "weighted_f1": 0.0027,
+      "macro_precision": 0.0014,
+      "macro_recall": 0.037
+    }
+  },
+  "tfidf_logreg": {
+    "category": {
+      "accuracy": 0.9985,
+      "macro_f1": 0.9988,
+      "weighted_f1": 0.9985,
+      "macro_precision": 0.9992,
+      "macro_recall": 0.9985
+    },
+    "intent": {
+      "accuracy": 0.9957,
+      "macro_f1": 0.9957,
+      "weighted_f1": 0.9957,
+      "macro_precision": 0.9958,
+      "macro_recall": 0.9957
+    }
+  }
+}

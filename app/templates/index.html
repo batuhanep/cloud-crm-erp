@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CloudCRM-ERP | Multi-Cloud Intelligent Support &amp; Order Management Platform</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen">
+  <header class="bg-slate-900 text-white border-b border-slate-700">
+    <div class="max-w-7xl mx-auto px-4 py-4 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+      <div>
+        <h1 class="text-xl font-semibold tracking-tight">CloudCRM-ERP Platform</h1>
+        <p class="text-xs text-slate-300">Multi-Cloud (Azure + Supabase + GitHub Actions) Intelligent CRM &amp; ERP Management System</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2 text-xs">
+        <span id="badge-db" class="px-2.5 py-1 rounded bg-slate-800 border border-slate-600">DB: Loading</span>
+        <span id="badge-storage" class="px-2.5 py-1 rounded bg-slate-800 border border-slate-600">Storage: Loading</span>
+        <span id="badge-baseline" class="px-2.5 py-1 rounded bg-slate-800 border border-slate-600">Baseline: Loading</span>
+        <span id="badge-llm" class="px-2.5 py-1 rounded bg-slate-800 border border-slate-600">Qwen2.5-3B: Not loaded</span>
+        <a href="/docs" target="_blank" class="px-2.5 py-1 rounded bg-sky-600 hover:bg-sky-500 text-white font-medium">API Docs</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 py-6 space-y-6">
+    <!-- Top Row: New Ticket Form & Live AI Result -->
+    <section class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div class="bg-white rounded-lg shadow-sm border border-slate-200 p-5">
+        <h2 class="text-base font-semibold text-slate-900 mb-1">New Customer Support Ticket (CRM)</h2>
+        <p class="text-xs text-slate-500 mb-4">Tickets are stored in PostgreSQL, attachments are saved to Azure Blob Storage, and messages are analyzed by the selected AI engine.</p>
+
+        <form id="ticket-form" class="space-y-4">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label for="customer_id" class="block text-xs font-medium text-slate-700 mb-1">Customer</label>
+              <select id="customer_id" name="customer_id" required class="w-full rounded border border-slate-300 px-3 py-2 text-sm bg-white">
+                {% for c in customers %}
+                <option value="{{ c.id }}">{{ c.full_name }} ({{ c.segment }})</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div>
+              <label for="order_id" class="block text-xs font-medium text-slate-700 mb-1">Linked ERP Order (Optional)</label>
+              <select id="order_id" name="order_id" class="w-full rounded border border-slate-300 px-3 py-2 text-sm bg-white">
+                <option value="">No order selected</option>
+                {% for o in orders %}
+                <option value="{{ o.id }}">{{ o.order_code }} - {{ o.product_name }} ({{ o.status }})</option>
+                {% endfor %}
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <label for="message" class="block text-xs font-medium text-slate-700">Customer Message (English Bitext CRM format)</label>
+              <div class="flex gap-1.5 text-[11px]">
+                <button type="button" onclick="fillSample(0)" class="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700">Payment</button>
+                <button type="button" onclick="fillSample(1)" class="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700">Cancel</button>
+                <button type="button" onclick="fillSample(2)" class="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700">Invoice</button>
+              </div>
+            </div>
+            <textarea id="message" name="message" rows="3" required placeholder="Example: how do i inform of troubles with online payment" class="w-full rounded border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500"></textarea>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label for="engine" class="block text-xs font-medium text-slate-700 mb-1">AI Classification Engine</label>
+              <select id="engine" name="engine" class="w-full rounded border border-slate-300 px-3 py-2 text-sm bg-white">
+                <option value="baseline">Fast ML (TF-IDF + LogReg Baseline)</option>
+                <option value="qwen">Qwen2.5-3B (Fine-Tuned GGUF LLM)</option>
+                <option value="compare">Compare Both (Baseline vs. Qwen)</option>
+              </select>
+            </div>
+            <div>
+              <label for="attachment" class="block text-xs font-medium text-slate-700 mb-1">Attachment (Max. 5 MB)</label>
+              <input id="attachment" name="attachment" type="file" class="w-full text-xs text-slate-600 file:mr-2 file:py-1.5 file:px-3 file:rounded file:border-0 file:text-xs file:font-medium file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200" />
+            </div>
+          </div>
+
+          <div class="flex items-center gap-3 pt-1">
+            <button id="submit-btn" type="submit" class="px-4 py-2 rounded bg-sky-700 hover:bg-sky-600 text-white text-sm font-medium transition">
+              Submit &amp; Analyze Ticket
+            </button>
+            <button id="warmup-btn" type="button" onclick="warmupLLM()" class="px-3 py-2 rounded border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-medium">
+              Preload Qwen2.5-3B
+            </button>
+            <span id="form-status" class="text-xs text-slate-500"></span>
+          </div>
+        </form>
+      </div>
+
+      <!-- Result Card -->
+      <div class="bg-white rounded-lg shadow-sm border border-slate-200 p-5 flex flex-col">
+        <h2 class="text-base font-semibold text-slate-900 mb-1">Live AI Decision &amp; ERP Order Context</h2>
+        <p class="text-xs text-slate-500 mb-4">Model prediction, inference latency, explainable keywords, and relational ERP order details appear here.</p>
+
+        <div id="result-empty" class="flex-1 flex items-center justify-center rounded border border-dashed border-slate-300 p-6 text-sm text-slate-400">
+          No analysis run yet. Submit a support ticket using the form on the left.
+        </div>
+        <div id="result-error" class="hidden rounded bg-red-50 border border-red-200 p-3 text-xs text-red-700"></div>
+        <div id="result-content" class="hidden space-y-4 text-sm"></div>
+      </div>
+    </section>
+
+    <!-- KPI Cards -->
+    <section class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="bg-white rounded-lg shadow-sm border border-slate-200 p-4">
+        <p class="text-xs text-slate-500">Total CRM Tickets</p>
+        <p id="kpi-total" class="text-2xl font-semibold text-slate-900 mt-1">-</p>
+      </div>
+      <div class="bg-white rounded-lg shadow-sm border border-slate-200 p-4">
+        <p class="text-xs text-slate-500">Open Tickets</p>
+        <p id="kpi-open" class="text-2xl font-semibold text-sky-700 mt-1">-</p>
+      </div>
+      <div class="bg-white rounded-lg shadow-sm border border-slate-200 p-4">
+        <p class="text-xs text-slate-500">High Priority</p>
+        <p id="kpi-high" class="text-2xl font-semibold text-amber-600 mt-1">-</p>
+      </div>
+      <div class="bg-white rounded-lg shadow-sm border border-slate-200 p-4">
+        <p class="text-xs text-slate-500">Low Stock Alerts (&lt;=5)</p>
+        <p id="kpi-low-stock" class="text-2xl font-semibold text-red-600 mt-1">-</p>
+      </div>
+    </section>
+
+    <!-- Charts -->
+    <section class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div class="bg-white rounded-lg shadow-sm border border-slate-200 p-5">
+        <h3 class="text-sm font-semibold text-slate-900 mb-3">CRM Ticket Category Distribution</h3>
+        <div class="h-56">
+          <canvas id="chart-categories"></canvas>
+        </div>
+      </div>
+      <div class="bg-white rounded-lg shadow-sm border border-slate-200 p-5">
+        <h3 class="text-sm font-semibold text-slate-900 mb-3">ERP Order Status Distribution</h3>
+        <div class="h-56">
+          <canvas id="chart-orders"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tables -->
+    <section class="grid grid-cols-1 gap-6">
+      <div class="bg-white rounded-lg shadow-sm border border-slate-200 p-5 overflow-x-auto">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-sm font-semibold text-slate-900">Recent CRM Support Tickets</h3>
+          <button onclick="refreshAll()" class="text-xs px-2.5 py-1 rounded border border-slate-300 hover:bg-slate-100">Refresh</button>
+        </div>
+        <table class="min-w-full text-xs text-left border-collapse">
+          <thead class="bg-slate-100 text-slate-600 uppercase">
+            <tr>
+              <th class="px-3 py-2">ID</th>
+              <th class="px-3 py-2">Customer</th>
+              <th class="px-3 py-2">ERP Order</th>
+              <th class="px-3 py-2">Category / Intent</th>
+              <th class="px-3 py-2">Priority</th>
+              <th class="px-3 py-2">Model</th>
+              <th class="px-3 py-2">Latency (ms)</th>
+              <th class="px-3 py-2">Attachment</th>
+            </tr>
+          </thead>
+          <tbody id="tickets-tbody" class="divide-y divide-slate-200"></tbody>
+        </table>
+      </div>
+
+      <div class="bg-white rounded-lg shadow-sm border border-slate-200 p-5 overflow-x-auto">
+        <h3 class="text-sm font-semibold text-slate-900 mb-3">ERP Orders &amp; Inventory</h3>
+        <table class="min-w-full text-xs text-left border-collapse">
+          <thead class="bg-slate-100 text-slate-600 uppercase">
+            <tr>
+              <th class="px-3 py-2">Code</th>
+              <th class="px-3 py-2">Customer</th>
+              <th class="px-3 py-2">Product</th>
+              <th class="px-3 py-2">Qty</th>
+              <th class="px-3 py-2">Amount</th>
+              <th class="px-3 py-2">Status</th>
+              <th class="px-3 py-2">Stock Left</th>
+            </tr>
+          </thead>
+          <tbody id="orders-tbody" class="divide-y divide-slate-200"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const SAMPLES = [
+      "how do i inform of troubles with online payment",
+      "i want to cancel my order immediately before delivery",
+      "could you send me the invoice for my latest purchase"
+    ];
+
+    let catChart = null;
+    let orderChart = null;
+
+    function fillSample(idx) {
+      document.getElementById("message").value = SAMPLES[idx];
+    }
+
+    function escapeHtml(value) {
+      return String(value ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function priorityBadge(priority) {
+      if (priority === "High") return '<span class="px-2 py-0.5 rounded bg-red-100 text-red-700 font-medium">High</span>';
+      if (priority === "Medium") return '<span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-medium">Medium</span>';
+      return '<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-700 font-medium">Low</span>';
+    }
+
+    async function loadHealth() {
+      const res = await fetch("/health");
+      const h = await res.json();
+      document.getElementById("badge-db").textContent = `DB: ${h.database.backend} (${h.database.connected ? "OK" : "ERR"})`;
+      document.getElementById("badge-storage").textContent = `Storage: ${h.storage_backend}`;
+      document.getElementById("badge-baseline").textContent = `Baseline: ${h.baseline_loaded ? "Trained" : "Rule"}`;
+      document.getElementById("badge-llm").textContent = `Qwen2.5-3B: ${h.llm_loaded ? "Loaded" : "Loads on first call"}`;
+    }
+
+    async function loadKpis() {
+      const res = await fetch("/api/kpis");
+      const k = await res.json();
+      document.getElementById("kpi-total").textContent = k.total_tickets;
+      document.getElementById("kpi-open").textContent = k.open_tickets;
+      document.getElementById("kpi-high").textContent = k.high_priority_tickets;
+      document.getElementById("kpi-low-stock").textContent = k.low_stock_alerts;
+
+      const catCtx = document.getElementById("chart-categories").getContext("2d");
+      if (catChart) catChart.destroy();
+      catChart = new Chart(catCtx, {
+        type: "bar",
+        data: {
+          labels: k.category_distribution.map(x => x.label),
+          datasets: [{
+            label: "Ticket Count",
+            data: k.category_distribution.map(x => x.count),
+            backgroundColor: "#0284c7"
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
+        }
+      });
+
+      const ordCtx = document.getElementById("chart-orders").getContext("2d");
+      if (orderChart) orderChart.destroy();
+      orderChart = new Chart(ordCtx, {
+        type: "doughnut",
+        data: {
+          labels: k.order_status_distribution.map(x => x.label),
+          datasets: [{
+            data: k.order_status_distribution.map(x => x.count),
+            backgroundColor: ["#0f766e", "#0284c7", "#d97706", "#dc2626", "#64748b"]
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false
+        }
+      });
+    }
+
+    async function loadTickets() {
+      const res = await fetch("/api/tickets?limit=20");
+      const rows = await res.json();
+      const tbody = document.getElementById("tickets-tbody");
+      tbody.innerHTML = rows.map(t => `
+        <tr class="hover:bg-slate-50">
+          <td class="px-3 py-2 font-mono text-slate-500">#${t.id}</td>
+          <td class="px-3 py-2">${escapeHtml(t.customer_name)}</td>
+          <td class="px-3 py-2">${t.order_code ? escapeHtml(t.order_code) : "-"}</td>
+          <td class="px-3 py-2">
+            <span class="font-semibold text-slate-800">${escapeHtml(t.predicted_category)}</span>
+            <span class="text-slate-400"> / ${escapeHtml(t.predicted_intent)}</span>
+          </td>
+          <td class="px-3 py-2">${priorityBadge(t.priority)}</td>
+          <td class="px-3 py-2 font-mono text-[11px]">${escapeHtml(t.model_used)}</td>
+          <td class="px-3 py-2">${t.latency_ms}</td>
+          <td class="px-3 py-2">
+            ${t.attachment_url
+              ? `<a href="${escapeHtml(t.attachment_url)}" target="_blank" class="text-sky-700 underline">${escapeHtml(t.storage_backend)}</a>`
+              : "-"}
+          </td>
+        </tr>
+      `).join("");
+    }
+
+    async function loadOrders() {
+      const res = await fetch("/api/orders");
+      const rows = await res.json();
+      const tbody = document.getElementById("orders-tbody");
+      tbody.innerHTML = rows.map(o => `
+        <tr class="hover:bg-slate-50">
+          <td class="px-3 py-2 font-mono font-medium">${escapeHtml(o.order_code)}</td>
+          <td class="px-3 py-2">${escapeHtml(o.customer_name)}</td>
+          <td class="px-3 py-2">${escapeHtml(o.product_name)}</td>
+          <td class="px-3 py-2">${o.quantity}</td>
+          <td class="px-3 py-2">${o.total_amount.toFixed(2)}</td>
+          <td class="px-3 py-2">${escapeHtml(o.status)}</td>
+          <td class="px-3 py-2 font-semibold ${o.low_stock ? "text-red-600" : "text-slate-700"}">${o.stock_remaining}${o.low_stock ? " (Critical)" : ""}</td>
+        </tr>
+      `).join("");
+    }
+
+    async function refreshAll() {
+      await Promise.all([loadHealth(), loadKpis(), loadTickets(), loadOrders()]);
+    }
+
+    function renderPredictionBox(title, res) {
+      const kw = (res.top_keywords || []).length
+        ? `<p class="text-xs text-slate-600 mt-1"><span class="font-medium">Top contributing keywords:</span> ${escapeHtml(res.top_keywords.join(", "))}</p>`
+        : "";
+      const conf = res.confidence !== null && res.confidence !== undefined
+        ? `<span class="text-xs text-slate-500">Confidence: ${(res.confidence * 100).toFixed(1)}%</span>`
+        : "";
+      return `
+        <div class="rounded border border-slate-200 bg-slate-50 p-3 space-y-1.5">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold uppercase tracking-wide text-slate-700">${escapeHtml(title)}</span>
+            <span class="text-xs font-mono text-sky-700">${res.latency_ms} ms</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <span class="px-2 py-0.5 rounded bg-sky-100 text-sky-800 font-semibold">${escapeHtml(res.category)}</span>
+            <span class="px-2 py-0.5 rounded bg-slate-200 text-slate-800 font-mono">${escapeHtml(res.intent)}</span>
+            ${priorityBadge(res.priority)}
+            ${conf}
+          </div>
+          ${kw}
+          <p class="text-xs text-slate-700 bg-white border border-slate-200 rounded p-2 whitespace-pre-line">${escapeHtml(res.reply)}</p>
+        </div>
+      `;
+    }
+
+    document.getElementById("ticket-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById("submit-btn");
+      const status = document.getElementById("form-status");
+      const empty = document.getElementById("result-empty");
+      const errBox = document.getElementById("result-error");
+      const content = document.getElementById("result-content");
+
+      btn.disabled = true;
+      status.textContent = "Analyzing...";
+      errBox.classList.add("hidden");
+
+      const formData = new FormData(e.target);
+      try {
+        const res = await fetch("/api/tickets", { method: "POST", body: formData });
+        const data = await res.json();
+        if (!res.ok) {
+          errBox.textContent = data.detail || "An unknown error occurred.";
+          errBox.classList.remove("hidden");
+          content.classList.add("hidden");
+          empty.classList.add("hidden");
+          return;
+        }
+
+        empty.classList.add("hidden");
+        content.classList.remove("hidden");
+
+        let html = "";
+        if (data.baseline_result) {
+          html += renderPredictionBox("Fast ML (TF-IDF + LogReg Baseline)", data.baseline_result);
+        }
+        if (data.qwen_result) {
+          html += renderPredictionBox("Qwen2.5-3B (Fine-Tuned GGUF LLM)", data.qwen_result);
+        } else if (data.qwen_error) {
+          html += `<div class="rounded bg-amber-50 border border-amber-200 p-2.5 text-xs text-amber-800"><strong>Qwen2.5-3B Note:</strong> ${escapeHtml(data.qwen_error)}</div>`;
+        }
+
+        if (data.order) {
+          html += `
+            <div class="rounded border border-teal-200 bg-teal-50 p-3 text-xs text-teal-900">
+              <strong>ERP Order Match:</strong> ${escapeHtml(data.order.order_code)} | ${escapeHtml(data.order.product_name)} | Status: ${escapeHtml(data.order.status)} | Stock Left: ${data.order.stock_remaining}
+            </div>
+          `;
+        }
+
+        if (data.ticket.attachment_url) {
+          html += `
+            <div class="rounded border border-slate-200 p-2.5 text-xs flex items-center justify-between">
+              <span><strong>Stored Attachment:</strong> ${escapeHtml(data.ticket.attachment_name)} (${escapeHtml(data.ticket.storage_backend)})</span>
+              <a href="${escapeHtml(data.ticket.attachment_url)}" target="_blank" class="text-sky-700 underline font-medium">Open File</a>
+            </div>
+          `;
+        }
+
+        content.innerHTML = html;
+        status.textContent = `Ticket #${data.ticket.id} saved.`;
+        await refreshAll();
+      } catch (err) {
+        errBox.textContent = "Failed to connect to server: " + err.message;
+        errBox.classList.remove("hidden");
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    async function warmupLLM() {
+      const btn = document.getElementById("warmup-btn");
+      const status = document.getElementById("form-status");
+      btn.disabled = true;
+      status.textContent = "Downloading/loading Qwen2.5-3B (first load may take 1-2 min)...";
+      try {
+        const res = await fetch("/api/llm/warmup", { method: "POST" });
+        const data = await res.json();
+        if (!res.ok) {
+          status.textContent = "Preload error: " + (data.detail || "unknown");
+        } else {
+          status.textContent = "Qwen2.5-3B ready.";
+          await loadHealth();
+        }
+      } catch (err) {
+        status.textContent = "Connection error: " + err.message;
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    refreshAll();
+  </script>
+</body>
+</html>
